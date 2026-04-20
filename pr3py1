@@ -1,0 +1,55 @@
+import socket
+import threading
+
+HOST = '127.0.0.1'
+PORT = 5001
+
+clients = []
+client_lock = threading.Lock()
+
+def broadcast(message, exclude_socket=None):
+    with client_lock:
+        for client in list(clients):
+            if client != exclude_socket:
+                try:
+                    client.send(message.encode('utf-8'))
+                except:
+                    pass
+
+def handle_client(client_socket, client_address):
+    try:
+        client_socket.send(f"[Система] Добро пожаловать в чат! Ваш адрес: {client_address}".encode('utf-8'))
+        broadcast(f"[Система] {client_address} присоединился к чату.", exclude_socket=client_socket)
+        while True:
+            data = client_socket.recv(1024)
+            if not data:
+                break
+            message = data.decode('utf-8').strip()
+            if message:
+                broadcast(f"[{client_address}]: {message}", exclude_socket=client_socket)
+    except:
+        pass
+    finally:
+        broadcast(f"[Система] {client_address} покинул чат.", exclude_socket=client_socket)
+        with client_lock:
+            if client_socket in clients:
+                clients.remove(client_socket)
+        client_socket.close()
+
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind((HOST, PORT))
+server.listen(5)
+print(f"Сервер запущен на {HOST}:{PORT}")
+
+try:
+    while True:
+        client_socket, client_address = server.accept()
+        with client_lock:
+            clients.append(client_socket)
+        thread = threading.Thread(target=handle_client, args=(client_socket, client_address), daemon=True)
+        thread.start()
+except KeyboardInterrupt:
+    print("Сервер остановлен.")
+finally:
+    server.close()
